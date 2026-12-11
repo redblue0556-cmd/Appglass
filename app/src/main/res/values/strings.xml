@@ -21,7 +21,6 @@
     <string name="loading_apps">Memuat aplikasi…</string>
 
     <string name="setting_multi_window">Multi jendela</string>
-    <string name="setting_launcher_bubble">Gelembung peluncur</string>
     <string name="setting_edge_bar">Garis sisi layar (Sidebar)</string>
     <string name="setting_notif_cards">Kartu pesan</string>
     <string name="setting_hide_popup">Pop-up chat mati</string>
@@ -54,5 +53,4 @@
     <string name="cd_delete">Hapus</string>
     <string name="cd_enter">Enter</string>
     <string name="cd_send">Kirim</string>
-    <string name="cd_launcher_bubble">Gelembung peluncur</string>
 </resources>

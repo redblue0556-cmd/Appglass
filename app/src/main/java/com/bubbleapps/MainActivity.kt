@@ -161,7 +161,6 @@ class MainActivity : ComponentActivity() {
         val engineBusy: Boolean = false,
         val detectedPairingPort: Int? = null,
         val multiWindow: Boolean = false,
-        val launcherOn: Boolean = false,
         val edgeBarOn: Boolean = true,
         val notifCards: Boolean = false,
         val hidePopup: Boolean = false,
@@ -196,14 +195,6 @@ class MainActivity : ComponentActivity() {
                     onToggleMulti = { checked ->
                         BubbleService.setMulti(this, checked)
                         uiState.value = uiState.value.copy(multiWindow = checked)
-                    },
-                    onToggleLauncher = { checked ->
-                        if (checked && !Settings.canDrawOverlays(this)) {
-                            requestOverlayPermission()
-                        } else {
-                            BubbleService.setLauncherOn(this, checked)
-                            uiState.value = uiState.value.copy(launcherOn = checked)
-                        }
                     },
                     onToggleEdgeBar = { checked ->
                         if (checked && !Settings.canDrawOverlays(this)) {
@@ -306,7 +297,6 @@ class MainActivity : ComponentActivity() {
             hasNotifPerm = notifPermOk,
             hasNotifListener = notifListenerOk,
             multiWindow = BubbleService.multi(this),
-            launcherOn = BubbleService.launcherOn(this),
             edgeBarOn = BubbleService.edgeOn(this),
             notifCards = NotifListener.cardsOn(this),
             hidePopup = NotifListener.hidePopupOn(this),
@@ -458,7 +448,6 @@ class MainActivity : ComponentActivity() {
         val manualPort = portText.filter { it.isDigit() }.toIntOrNull()
         val setup = adbSetup ?: buildAdbSetup().also {
             adbSetup = it
-            it.start(openDevSettings = false)
         }
         uiState.value = uiState.value.copy(
             engineBusy = true,
@@ -531,7 +520,6 @@ private fun MainScreen(
     onPreparePairing: () -> Unit,
     onSubmitPairing: (String, String) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
-    onToggleLauncher: (Boolean) -> Unit,
     onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleHidePopup: (Boolean) -> Unit,
@@ -734,7 +722,6 @@ private fun MainScreen(
                                 state = state,
                                 recentApps = recentApps,
                                 phase = phase,
-                                onToggleLauncher = onToggleLauncher,
                                 onToggleEdgeBar = onToggleEdgeBar,
                                 onToggleCards = onToggleCards,
                                 onToggleMulti = onToggleMulti,
@@ -756,7 +743,6 @@ private fun MainScreen(
                                 onPreparePairing = onPreparePairing,
                                 onSubmitPairing = onSubmitPairing,
                                 onToggleMulti = onToggleMulti,
-                                onToggleLauncher = onToggleLauncher,
                                 onToggleEdgeBar = onToggleEdgeBar,
                                 onToggleCards = onToggleCards,
                                 onToggleHidePopup = onToggleHidePopup,
@@ -1051,7 +1037,6 @@ private fun QuickFloatTab(
     state: MainActivity.MainUiState,
     recentApps: List<MainActivity.AppItem>,
     phase: Float,
-    onToggleLauncher: (Boolean) -> Unit,
     onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
@@ -1077,12 +1062,6 @@ private fun QuickFloatTab(
                     checked = state.edgeBarOn,
                     onCheckedChange = onToggleEdgeBar,
                     testTag = "switch_edge_bar"
-                )
-                SettingToggleRow(
-                    label = stringResource(R.string.setting_launcher_bubble),
-                    checked = state.launcherOn,
-                    onCheckedChange = onToggleLauncher,
-                    testTag = "switch_launcher_bubble"
                 )
                 SettingToggleRow(
                     label = stringResource(R.string.setting_multi_window),
@@ -1158,7 +1137,6 @@ private fun SettingsTab(
     onPreparePairing: () -> Unit,
     onSubmitPairing: (String, String) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
-    onToggleLauncher: (Boolean) -> Unit,
     onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleHidePopup: (Boolean) -> Unit,
@@ -1254,12 +1232,6 @@ private fun SettingsTab(
                     checked = state.multiWindow,
                     onCheckedChange = onToggleMulti,
                     testTag = "switch_multi_window"
-                )
-                SettingToggleRow(
-                    label = stringResource(R.string.setting_launcher_bubble),
-                    checked = state.launcherOn,
-                    onCheckedChange = onToggleLauncher,
-                    testTag = "switch_launcher_bubble"
                 )
                 SettingToggleRow(
                     label = stringResource(R.string.setting_notif_cards),

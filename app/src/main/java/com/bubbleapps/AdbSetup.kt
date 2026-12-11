@@ -65,7 +65,7 @@ class AdbSetup(
             if (Build.VERSION.SDK_INT < 30) {
                 finish(
                     false,
-                    "Debug nirkabel bawaan butuh Android 11+. Mode gelembung peluncur & kartu pesan tetap bisa dipakai."
+                    "Debug nirkabel bawaan butuh Android 11+. Mode garis sisi layar & kartu pesan tetap bisa dipakai."
                 )
                 return@thread
             }
@@ -132,6 +132,20 @@ class AdbSetup(
 
     fun submitCode(rawCode: String, manualPort: Int? = null) {
         cancelled = false
+        val hasDiscovery = synchronized(listeners) { listeners.isNotEmpty() }
+        if (!hasDiscovery) {
+            discover("_adb-tls-connect._tcp") { port ->
+                connectPort = port
+                tryQuickStart()
+            }
+            discover("_adb-tls-pairing._tcp") { port ->
+                pairingPort = port
+                main.post { onPairingPort?.invoke(port) }
+            }
+            PairingReceiver.onCode = { code ->
+                handlePairingCode(code)
+            }
+        }
         handlePairingCode(rawCode, manualPort)
     }
 

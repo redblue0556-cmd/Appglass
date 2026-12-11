@@ -108,131 +108,6 @@ class BubbleService : Service() {
         }
     }
 
-    private inner class Launcher {
-        private val size = dp(52f)
-        private val root = FrameLayout(this@BubbleService)
-        private var picker: AppPicker? = null
-        private var added = false
-        private val prefs = getSharedPreferences("bubble", Context.MODE_PRIVATE)
-        private val lp = WindowManager.LayoutParams(
-            size,
-            size,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        fun show() {
-            if (added) return
-            val bg = ImageView(this@BubbleService).apply {
-                setImageDrawable(GlassBubbleDrawable())
-            }
-            root.addView(bg, FrameLayout.LayoutParams(size, size))
-
-            val icon = ImageView(this@BubbleService).apply {
-                setImageResource(R.drawable.ic_launcher_foreground)
-                val p = dp(6f)
-                setPadding(p, p, p, p)
-            }
-            root.addView(icon, FrameLayout.LayoutParams(size, size))
-
-            val screen = screenSize()
-            val rightSide = prefs.getBoolean("launcher_right", true)
-            lp.x = if (rightSide) screen.x - size - dp(8f) else dp(8f)
-            lp.y = prefs.getInt("launcher_y", screen.y / 3).coerceIn(dp(48f), screen.y - size - dp(48f))
-
-            var sx = 0
-            var sy = 0
-            var rx = 0f
-            var ry = 0f
-            var moved = false
-            root.setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        sx = lp.x
-                        sy = lp.y
-                        rx = ev.rawX
-                        ry = ev.rawY
-                        moved = false
-                        StarOverlayEffect.bounce(root)
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (ev.rawX - rx).toInt()
-                        val dy = (ev.rawY - ry).toInt()
-                        if (abs(dx) > dp(6f) || abs(dy) > dp(6f)) {
-                            moved = true
-                            closeTarget.show()
-                        }
-                        if (moved) {
-                            lp.x = sx + dx
-                            lp.y = sy + dy
-                            runCatching { wm.updateViewLayout(root, lp) }
-                            closeTarget.highlight(closeTarget.isOver(ev.rawX, ev.rawY))
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        closeTarget.highlight(false)
-                        closeTarget.hide()
-                        if (!moved) {
-                            StarOverlayEffect.burstAtScreen(this@BubbleService, wm, ev.rawX, ev.rawY)
-                            openPicker()
-                        } else if (closeTarget.isOver(ev.rawX, ev.rawY)) {
-                            StarOverlayEffect.burstAtScreen(this@BubbleService, wm, ev.rawX, ev.rawY)
-                            setLauncherOn(this@BubbleService, false)
-                            hide()
-                            refreshForeground()
-                        } else {
-                            val scr = screenSize()
-                            val toRight = lp.x + size / 2 > scr.x / 2
-                            lp.x = if (toRight) scr.x - size - dp(8f) else dp(8f)
-                            lp.y = lp.y.coerceIn(dp(48f), scr.y - size - dp(48f))
-                            prefs.edit()
-                                .putBoolean("launcher_right", toRight)
-                                .putInt("launcher_y", lp.y)
-                                .apply()
-                            runCatching { wm.updateViewLayout(root, lp) }
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-
-            runCatching {
-                wm.addView(root, lp)
-                added = true
-            }
-        }
-
-        private fun openPicker() {
-            if (picker != null) return
-            picker = AppPicker(
-                ctx = this@BubbleService,
-                wm = wm,
-                onPick = { comp, label ->
-                    openApp(comp, label, launch = true, notif = false)
-                },
-                onClosed = {
-                    picker = null
-                }
-            ).also { it.show() }
-        }
-
-        fun hide() {
-            picker?.close()
-            picker = null
-            if (added) {
-                added = false
-                runCatching { wm.removeView(root) }
-            }
-        }
-    }
-
     private inner class Bubble(
         private val owner: FloatWindow,
         private val icon: Drawable?,
@@ -796,7 +671,6 @@ class BubbleService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
     private lateinit var closeTarget: CloseTarget
-    private lateinit var launcher: Launcher
     private lateinit var edgeSidebar: EdgeSidebar
     private val windows = LinkedHashMap<String, FloatWindow>()
     private var notifChannelCreated = false
@@ -807,7 +681,6 @@ class BubbleService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         closeTarget = CloseTarget()
-        launcher = Launcher()
         edgeSidebar = EdgeSidebar(this, wm) { comp, label ->
             openApp(comp, label, launch = true, notif = false)
         }
@@ -832,16 +705,8 @@ class BubbleService : Service() {
                 closeAll()
                 return START_NOT_STICKY
             }
-            ACTION_LAUNCHER -> {
-                if (launcherOn(this)) launcher.show() else launcher.hide()
-                if (edgeOn(this)) edgeSidebar.show() else edgeSidebar.hide()
-                refreshForeground()
-                if (shouldStopService()) stopSelf()
-                return START_STICKY
-            }
             ACTION_EDGE_SYNC -> {
                 if (edgeOn(this)) edgeSidebar.show() else edgeSidebar.hide()
-                if (launcherOn(this)) launcher.show()
                 refreshForeground()
                 if (shouldStopService()) stopSelf()
                 return START_STICKY
@@ -867,7 +732,6 @@ class BubbleService : Service() {
                 }
             }
             else -> {
-                if (launcherOn(this)) launcher.show()
                 if (edgeOn(this)) edgeSidebar.show()
             }
         }
@@ -877,10 +741,6 @@ class BubbleService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (launcherOn(this)) {
-            launcher.hide()
-            launcher.show()
-        }
         if (edgeOn(this)) {
             edgeSidebar.reposition()
         }
@@ -890,7 +750,6 @@ class BubbleService : Service() {
         super.onDestroy()
         windows.values.toList().forEach { it.close() }
         windows.clear()
-        launcher.hide()
         edgeSidebar.hide()
         closeTarget.destroy()
     }
@@ -923,7 +782,7 @@ class BubbleService : Service() {
     }
 
     private fun shouldStopService(): Boolean =
-        windows.isEmpty() && !launcherOn(this) && !edgeOn(this)
+        windows.isEmpty() && !edgeOn(this)
 
     private fun onWindowClosed(comp: String) {
         windows.remove(comp)
@@ -954,7 +813,6 @@ class BubbleService : Service() {
     private fun restoreSaved() {
         val raw = getSharedPreferences("bubble", Context.MODE_PRIVATE).getString("session", "").orEmpty()
         if (raw.isEmpty()) {
-            if (launcherOn(this)) launcher.show()
             return
         }
         for (line in raw.split('\n')) {
@@ -1005,8 +863,7 @@ class BubbleService : Service() {
     private fun refreshForeground() {
         val sub = when {
             windows.isNotEmpty() -> "${windows.size} jendela terbuka"
-            edgeOn(this) -> "Garis sisi layar aktif — geser atau ketuk sisi layar"
-            else -> "Gelembung peluncur siap — ketuk untuk membuka aplikasi"
+            else -> "Garis sisi layar aktif — geser atau ketuk sisi layar"
         }
         val nm = getSystemService(NotificationManager::class.java)
         nm.notify(FG_ID, buildForegroundNotif(sub))
@@ -1021,7 +878,6 @@ class BubbleService : Service() {
         const val ACTION_OPEN = "com.bubbleapps.OPEN"
         const val ACTION_OPEN_NOTIF = "com.bubbleapps.OPEN_NOTIF"
         const val ACTION_CLOSE_ALL = "com.bubbleapps.CLOSE_ALL"
-        const val ACTION_LAUNCHER = "com.bubbleapps.LAUNCHER"
         const val ACTION_EDGE_SYNC = "com.bubbleapps.EDGE_SYNC"
         const val ACTION_RESTORE = "com.bubbleapps.RESTORE"
 
@@ -1035,15 +891,6 @@ class BubbleService : Service() {
 
         fun setMulti(ctx: Context, on: Boolean) {
             ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putBoolean("multi_window", on).apply()
-        }
-
-        fun launcherOn(ctx: Context): Boolean =
-            ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).getBoolean("launcher_on", false)
-
-        fun setLauncherOn(ctx: Context, on: Boolean) {
-            ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putBoolean("launcher_on", on).apply()
-            val intent = Intent(ctx, BubbleService::class.java).apply { action = ACTION_LAUNCHER }
-            runCatching { ctx.startForegroundService(intent) }
         }
 
         fun edgeOn(ctx: Context): Boolean =
@@ -1085,11 +932,9 @@ class BubbleService : Service() {
 
         fun restore(ctx: Context) {
             val saved = ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).getString("session", "")
-            if (saved.isNullOrEmpty() && !launcherOn(thisOrCtx(ctx)) && !edgeOn(ctx)) return
+            if (saved.isNullOrEmpty() && !edgeOn(ctx)) return
             val intent = Intent(ctx, BubbleService::class.java).apply { action = ACTION_RESTORE }
             runCatching { ctx.startForegroundService(intent) }
         }
-
-        private fun thisOrCtx(ctx: Context): Context = ctx
     }
 }

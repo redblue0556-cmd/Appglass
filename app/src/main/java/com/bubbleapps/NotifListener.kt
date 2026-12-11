@@ -227,16 +227,17 @@ class NotifListener : NotificationListenerService() {
 
     private fun handlePosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
-        if (pkg == packageName) return
-        if (!cardsOn(this)) {
+        val n = sbn.notification ?: return
+        val channelId = n.channelId.orEmpty()
+        val isSample = pkg == packageName && channelId == "bubble_test_popup"
+        if (pkg == packageName && !isSample) return
+        if (!cardsOn(this) && !isSample) {
             Log.d("BubbleNotif", "lewati: kartu dimatikan")
             return
         }
         if (!isChatNotif(sbn)) return
 
-        val n = sbn.notification ?: return
-        val channelId = n.channelId.orEmpty()
-        if (hidePopupOn(this) && channelId.isNotEmpty()) {
+        if (hidePopupOn(this) && channelId.isNotEmpty() && !isSample) {
             PopupControl.lowerChannel(this, pkg, channelId)
         }
 
@@ -252,7 +253,7 @@ class NotifListener : NotificationListenerService() {
         }
 
         val key = "${sbn.key}|${content.title}|${content.text}"
-        if (lastTexts[pkg] == key) {
+        if (!isSample && lastTexts[pkg] == key) {
             Log.d("BubbleNotif", "lewati: isi sama")
             return
         }
@@ -293,6 +294,10 @@ class NotifListener : NotificationListenerService() {
 
     private fun openFromBubble(pkg: String, label: String) {
         bubbles.remove(pkg)?.remove()
+        if (pkg == packageName) {
+            android.widget.Toast.makeText(this, "Kartu pesan mengambang aktif ✓", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         BubbleService.openNotif(this, pkg, label, sbnId = 0)
     }
 
