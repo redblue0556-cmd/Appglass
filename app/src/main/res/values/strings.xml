@@ -1,0 +1,55 @@
+<resources>
+    <string name="app_name">GlassFloat</string>
+    <string name="app_subtitle">Liquid glass floating windows</string>
+    <string name="notif_listener_label">GlassFloat Pesan Mengambang</string>
+
+    <string name="setup_title">Siapkan dulu</string>
+    <string name="setup_overlay_title">1. Tampil di atas aplikasi lain</string>
+    <string name="setup_overlay_sub">Wajib, supaya jendela bisa mengambang</string>
+    <string name="setup_notif_title">2. Notifikasi</string>
+    <string name="setup_notif_sub">Untuk kode pairing &amp; tombol "Tutup semua"</string>
+    <string name="setup_engine_title">3. Mesin aplikasi asli (debug nirkabel)</string>
+    <string name="setup_engine_sub">Nyalakan Debug nirkabel, lalu ketuk Nyalakan</string>
+
+    <string name="action_allow">Izinkan</string>
+    <string name="action_start">Nyalakan</string>
+    <string name="status_allowed">Diizinkan</string>
+    <string name="status_active">Aktif</string>
+    <string name="status_inactive">Belum aktif</string>
+    <string name="ready_hint">Siap — ketuk aplikasi untuk membukanya</string>
+    <string name="search_apps_hint">Cari aplikasi…</string>
+    <string name="loading_apps">Memuat aplikasi…</string>
+
+    <string name="setting_multi_window">Multi jendela</string>
+    <string name="setting_launcher_bubble">Gelembung peluncur</string>
+    <string name="setting_notif_cards">Kartu pesan</string>
+    <string name="setting_hide_popup">Pop-up chat mati</string>
+    <string name="settings_all_off">Semua fitur tambahan mati</string>
+    <string name="settings_notif_required">Izin akses notifikasi belum aktif — ketuk saklar di atas untuk mengizinkan.</string>
+
+    <string name="action_dev_options">Opsi pengembang</string>
+    <string name="action_restart_engine">Mulai ulang mesin</string>
+    <string name="action_copy_report">Salin laporan</string>
+
+    <string name="menu_open_floating">Buka di jendela mengambang</string>
+    <string name="menu_create_shortcut">Buat pintasan di layar utama</string>
+    <string name="menu_app_info">Info aplikasi</string>
+    <string name="menu_touch_issue">Jendela tidak bisa disentuh</string>
+
+    <string name="dialog_novd_title">HP ini tidak mendukung layar virtual</string>
+    <string name="dialog_novd_msg">%1$s kemungkinan terbuka layar penuh, bukan di jendela mengambang. Tetap coba?</string>
+    <string name="dialog_cancel">Batal</string>
+    <string name="dialog_try_anyway">Coba aja</string>
+
+    <string name="cd_settings">Pengaturan</string>
+    <string name="cd_search">Cari</string>
+    <string name="cd_clear_search">Hapus pencarian</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_minimize">Perkecil ke gelembung</string>
+    <string name="cd_close">Tutup jendela</string>
+    <string name="cd_keyboard">Papan ketik</string>
+    <string name="cd_delete">Hapus</string>
+    <string name="cd_enter">Enter</string>
+    <string name="cd_send">Kirim</string>
+    <string name="cd_launcher_bubble">Gelembung peluncur</string>
+</resources>
