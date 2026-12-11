@@ -3,13 +3,13 @@
     <string name="app_subtitle">Liquid glass floating windows</string>
     <string name="notif_listener_label">GlassFloat Pesan Mengambang</string>
 
-    <string name="setup_title">Siapkan dulu</string>
+    <string name="setup_title">Izin Cepat (1 Langkah)</string>
     <string name="setup_overlay_title">1. Tampil di atas aplikasi lain</string>
-    <string name="setup_overlay_sub">Wajib, supaya jendela bisa mengambang</string>
-    <string name="setup_notif_title">2. Notifikasi</string>
-    <string name="setup_notif_sub">Untuk kode pairing &amp; tombol "Tutup semua"</string>
-    <string name="setup_engine_title">3. Mesin aplikasi asli (debug nirkabel)</string>
-    <string name="setup_engine_sub">Nyalakan Debug nirkabel, lalu ketuk Nyalakan</string>
+    <string name="setup_overlay_sub">Wajib, supaya jendela &amp; garis sisi layar bisa mengambang</string>
+    <string name="setup_notif_title">2. Notifikasi &amp; Kartu Pesan (Opsional)</string>
+    <string name="setup_notif_sub">Untuk kartu pesan mengambang &amp; tombol "Tutup semua"</string>
+    <string name="setup_engine_title">3. Mesin Virtual Display (Opsional)</string>
+    <string name="setup_engine_sub">Tanpa mesin pun aplikasi sudah langsung mengambang</string>
 
     <string name="action_allow">Izinkan</string>
     <string name="action_start">Nyalakan</string>
@@ -17,6 +17,7 @@
     <string name="status_active">Aktif</string>
     <string name="status_inactive">Belum aktif</string>
     <string name="ready_hint">Siap — ketuk aplikasi untuk membukanya</string>
+    <string name="ready_instant_hint">Mode Instan Aktif — ketuk aplikasi untuk mengambang</string>
     <string name="search_apps_hint">Cari aplikasi…</string>
     <string name="loading_apps">Memuat aplikasi…</string>
 

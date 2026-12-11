@@ -63,9 +63,15 @@ class AdbSetup(
             }
 
             if (Build.VERSION.SDK_INT < 30) {
+                connectPort = 5555
+                if (tryConnectAndStart(silent = true)) {
+                    return@thread
+                }
+                connectPort = -1
                 finish(
-                    false,
-                    "Debug nirkabel bawaan butuh Android 11+. Mode garis sisi layar & kartu pesan tetap bisa dipakai."
+                    ok = false,
+                    msg = "Android ${Build.VERSION.RELEASE} belum punya Debug nirkabel bawaan (butuh Android 11+, atau jalankan 'adb tcpip 5555' dari PC). Garis sisi layar & kartu pesan tetap aktif.",
+                    notifyFailure = false
                 )
                 return@thread
             }
@@ -222,7 +228,7 @@ class AdbSetup(
         }
     }
 
-    private fun tryConnectAndStart(): Boolean {
+    private fun tryConnectAndStart(silent: Boolean = false): Boolean {
         val port = connectPort
         if (port <= 0) return false
         val adb = BubbleAdb.get(activity)
@@ -233,7 +239,7 @@ class AdbSetup(
             false
         }
         if (!connected) {
-            say("ADB belum diizinkan ($port)")
+            if (!silent) say("ADB belum diizinkan ($port)")
             return false
         }
         say("ADB tersambung, menyalakan mesin…")
@@ -439,12 +445,12 @@ class AdbSetup(
         main.post { onStatus(msg) }
     }
 
-    private fun finish(ok: Boolean, msg: String) {
+    private fun finish(ok: Boolean, msg: String, notifyFailure: Boolean = true) {
         stopDiscovery()
         PairingReceiver.onCode = null
         if (ok) {
             statusNotification("Mesin aktif ✓", "GlassFloat siap dipakai — ketuk untuk membukanya", ongoing = false)
-        } else {
+        } else if (notifyFailure) {
             statusNotification("Mesin gagal menyala", msg, ongoing = false)
         }
         main.post {

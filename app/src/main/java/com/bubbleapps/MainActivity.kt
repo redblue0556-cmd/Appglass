@@ -312,11 +312,11 @@ class MainActivity : ComponentActivity() {
                 uiState.value = cur.copy(
                     engineReady = ready,
                     engineStatus = if (ready) {
-                        "Aktif"
+                        "Mesin Penuh Aktif"
                     } else if (cur.engineBusy) {
                         cur.engineStatus
                     } else {
-                        "Belum aktif"
+                        "Mode Instan Aktif (Mesin opsional)"
                     }
                 )
                 if (ready) {
@@ -325,9 +325,9 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("engine_ok_once", true).apply()
                     }
                     BubbleService.restore(this)
-                    if (BubbleService.edgeOn(this)) {
-                        BubbleService.syncEdgeBar(this)
-                    }
+                }
+                if (overlayOk && BubbleService.edgeOn(this)) {
+                    BubbleService.syncEdgeBar(this)
                 }
             }
         }
@@ -482,7 +482,7 @@ class MainActivity : ComponentActivity() {
         }
         val supportsSecondary = packageManager.hasSystemFeature("android.software.activities_on_secondary_displays")
         val prefs = getSharedPreferences("bubble", Context.MODE_PRIVATE)
-        if (!supportsSecondary && !prefs.getBoolean("novd_ack", false)) {
+        if (uiState.value.engineReady && !supportsSecondary && !prefs.getBoolean("novd_ack", false)) {
             return true
         }
         openInFloatingWindow(item)
@@ -496,8 +496,31 @@ class MainActivity : ComponentActivity() {
             requestOverlayPermission()
             return
         }
-        BubbleService.open(this, item.component, item.label)
-        moveTaskToBack(true)
+        if (uiState.value.engineReady) {
+            BubbleService.open(this, item.component, item.label)
+            moveTaskToBack(true)
+        } else {
+            if (BubbleService.edgeOn(this)) {
+                BubbleService.syncEdgeBar(this)
+            }
+            val ok = FreeformLauncher.launchFloating(
+                ctx = this,
+                comp = item.component,
+                label = item.label,
+                allowMultipleTasks = BubbleService.multi(this)
+            )
+            if (ok) {
+                AppPicker.recordRecent(this, item.component)
+                val updatedRecents = getSharedPreferences("bubble", Context.MODE_PRIVATE)
+                    .getString("recent_apps", "")
+                    .orEmpty()
+                    .split('\n')
+                    .filter { it.isNotEmpty() }
+                uiState.value = uiState.value.copy(recentComponents = updatedRecents)
+            } else {
+                Toast.makeText(this, "Tidak bisa membuka ${item.label}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun drawableToImageBitmap(d: Drawable): ImageBitmap {
@@ -562,7 +585,7 @@ private fun MainScreen(
         }
     }
 
-    val needsSetup = !state.hasOverlay || !state.hasNotifPerm || !state.engineReady
+    val needsSetup = !state.hasOverlay
 
     val dockTabs = remember {
         listOf(
@@ -931,7 +954,9 @@ private fun AppsGridTab(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
@@ -941,11 +966,31 @@ private fun AppsGridTab(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.ready_hint),
+                            text = if (state.engineReady) {
+                                stringResource(R.string.ready_hint)
+                            } else {
+                                stringResource(R.string.ready_instant_hint)
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (!state.engineReady) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Opsi",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CyanGlow,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x2E5CE1FF))
+                                    .border(1.dp, CyanGlow.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onOpenGuide)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1317,7 +1362,7 @@ private fun EngineEasyPanelCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Cara Mudah Aktifkan Mesin",
+                    text = "Mode Mengambang & Mesin (Opsional)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = CyanGlow
@@ -1325,28 +1370,26 @@ private fun EngineEasyPanelCard(
                 Text(
                     text = state.engineStatus,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (state.engineReady) MintGlow else Color(0xE8E8F6FF)
+                    color = MintGlow
                 )
             }
             Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        if (state.engineReady) Color(0x3D6BFFCA) else Color(0x335CE1FF)
-                    )
+                    .background(Color(0x3D6BFFCA))
                     .border(
                         width = 1.dp,
-                        color = if (state.engineReady) MintGlow else GlassBorder,
+                        color = MintGlow,
                         shape = RoundedCornerShape(999.dp)
                     )
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = if (state.engineReady) "Aktif ✓" else "Belum Aktif",
+                    text = if (state.engineReady) "Mesin ✓" else "Instan ✓",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (state.engineReady) MintGlow else Color.White
+                    color = MintGlow
                 )
             }
         }
@@ -1396,6 +1439,45 @@ private fun EngineEasyPanelCard(
 
         if (showFullBody) {
             Spacer(Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x286BFFCA))
+                    .border(1.dp, MintGlow.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Mode Instan (Android ${Build.VERSION.RELEASE} / Android 8–Terbaru) sudah aktif otomatis!\n" +
+                        "• Langsung ketuk aplikasi di daftar atau Garis Sisi Layar untuk membuka jendela mengambang tanpa perlu Debug Nirkabel.\n" +
+                        "• Jika di HP tertentu aplikasi terbuka layar penuh: buka Opsi Pengembang di bawah lalu aktifkan \"Aktifkan jendela bentuk bebas\" (Freeform windows).\n" +
+                        "• Opsi Mesin Virtual Display di bawah hanya opsional jika ingin bingkai kaca kustom dengan gelembung minimize.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFEAF6FF),
+                    lineHeight = 17.sp
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            if (Build.VERSION.SDK_INT < 30) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x285CE1FF))
+                        .border(1.dp, CyanGlow.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "Catatan Android 8–10: Debug Nirkabel dengan kode 6 angka baru ada mulai Android 11. Gunakan saja Mode Instan (langsung jalan!), atau jalankan \"adb tcpip 5555\" dari PC bila ingin Mode Mesin Virtual Display.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFEAF6FF),
+                        lineHeight = 17.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             // Primary 1-tap & passive detection buttons
             Row(
@@ -1777,48 +1859,32 @@ private fun SetupChecklistCard(
             onAction = onRequestNotif,
             testTag = "setup_notif_button"
         )
-        HorizontalDivider(color = Color(0x36FFFFFF), modifier = Modifier.padding(vertical = 8.dp))
 
-        SetupRow(
-            title = stringResource(R.string.setup_engine_title),
-            subtitle = if (state.engineReady) {
-                stringResource(R.string.status_active)
-            } else if (state.engineStatus != "Belum aktif") {
-                state.engineStatus
-            } else {
-                stringResource(R.string.setup_engine_sub)
-            },
-            done = state.engineReady,
-            actionLabel = stringResource(R.string.action_start),
-            busy = state.engineBusy,
-            onAction = onStartEngine,
-            testTag = "setup_engine_button"
-        )
-
-        if (!state.engineReady && onOpenGuide != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x245CE1FF))
-                    .border(1.dp, Color(0x4D5CE1FF), RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenGuide)
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                    .testTag("btn_open_easy_guide")
-            ) {
-                Text(
-                    text = "Bingung? Lihat cara mudah & input kode di Setelan",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CyanGlow,
-                    modifier = Modifier.weight(1f)
-                )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x246BFFCA))
+                .border(1.dp, MintGlow.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .then(if (onOpenGuide != null) Modifier.clickable(onClick = onOpenGuide) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .testTag("btn_open_easy_guide")
+        ) {
+            Text(
+                text = "Cukup izinkan No. 1: jendela mengambang langsung jalan di Android 8–Terbaru tanpa Debug Nirkabel!",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MintGlow,
+                modifier = Modifier.weight(1f)
+            )
+            if (onOpenGuide != null) {
+                Spacer(Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = stringResource(R.string.action_easy_guide),
-                    tint = CyanGlow,
+                    tint = MintGlow,
                     modifier = Modifier.size(16.dp)
                 )
             }

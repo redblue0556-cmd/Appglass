@@ -767,18 +767,45 @@ class BubbleService : Service() {
             return
         }
 
-        val icon = runCatching {
-            val cn = ComponentName.unflattenFromString(comp)
-            if (cn != null) packageManager.getActivityIcon(cn) else packageManager.getApplicationIcon(pkg)
-        }.getOrNull()
-
         val token = Engine.token(this)
-        val fw = FloatWindow(comp, label, icon, token, launch)
-        windows[comp] = fw
-        fw.show()
-        AppPicker.recordRecent(this, comp)
-        saveSession()
-        refreshForeground()
+        thread(isDaemon = true, name = "bubble-check-open") {
+            val engineAlive = Engine.ping(token) >= Engine.VERSION
+            main.post {
+                if (engineAlive) {
+                    val icon = runCatching {
+                        val cn = ComponentName.unflattenFromString(comp)
+                        if (cn != null) packageManager.getActivityIcon(cn) else packageManager.getApplicationIcon(pkg)
+                    }.getOrNull()
+
+                    val fw = FloatWindow(comp, label, icon, token, launch)
+                    windows[comp] = fw
+                    fw.show()
+                    AppPicker.recordRecent(this@BubbleService, comp)
+                    saveSession()
+                    refreshForeground()
+                } else if (launch) {
+                    val launched = FreeformLauncher.launchFloating(
+                        ctx = this@BubbleService,
+                        comp = comp,
+                        label = label,
+                        allowMultipleTasks = multi(this@BubbleService)
+                    )
+                    if (launched) {
+                        AppPicker.recordRecent(this@BubbleService, comp)
+                    } else {
+                        Toast.makeText(
+                            this@BubbleService,
+                            "Tidak bisa membuka $label di jendela mengambang",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    if (edgeOn(this@BubbleService)) {
+                        edgeSidebar.show()
+                    }
+                    refreshForeground()
+                }
+            }
+        }
     }
 
     private fun shouldStopService(): Boolean =
