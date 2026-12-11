@@ -61,13 +61,20 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -105,6 +112,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,8 +159,10 @@ class MainActivity : ComponentActivity() {
         val engineReady: Boolean = false,
         val engineStatus: String = "Belum aktif",
         val engineBusy: Boolean = false,
+        val detectedPairingPort: Int? = null,
         val multiWindow: Boolean = false,
         val launcherOn: Boolean = false,
+        val edgeBarOn: Boolean = true,
         val notifCards: Boolean = false,
         val hidePopup: Boolean = false,
         val query: String = "",
@@ -180,6 +191,8 @@ class MainActivity : ComponentActivity() {
                     onRequestOverlay = { requestOverlayPermission() },
                     onRequestNotif = { requestNotificationSetup() },
                     onStartEngine = { startEngine() },
+                    onPreparePairing = { preparePairing() },
+                    onSubmitPairing = { code, port -> submitPairingCode(code, port) },
                     onToggleMulti = { checked ->
                         BubbleService.setMulti(this, checked)
                         uiState.value = uiState.value.copy(multiWindow = checked)
@@ -190,6 +203,14 @@ class MainActivity : ComponentActivity() {
                         } else {
                             BubbleService.setLauncherOn(this, checked)
                             uiState.value = uiState.value.copy(launcherOn = checked)
+                        }
+                    },
+                    onToggleEdgeBar = { checked ->
+                        if (checked && !Settings.canDrawOverlays(this)) {
+                            requestOverlayPermission()
+                        } else {
+                            BubbleService.setEdgeOn(this, checked)
+                            uiState.value = uiState.value.copy(edgeBarOn = checked)
                         }
                     },
                     onToggleCards = { checked ->
@@ -208,9 +229,15 @@ class MainActivity : ComponentActivity() {
                         runCatching {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                         }.onFailure {
-                            runCatching { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+                            Toast.makeText(
+                                this,
+                                "Opsi pengembang belum aktif — buka Tentang ponsel lalu ketuk Nomor Build 7×",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            openAboutPhone()
                         }
                     },
+                    onOpenAboutPhone = { openAboutPhone() },
                     onRestartEngine = { restartEngine() },
                     onCopyReport = { Report.copy(this) },
                     onQueryChange = { q -> uiState.value = uiState.value.copy(query = q) },
@@ -280,6 +307,7 @@ class MainActivity : ComponentActivity() {
             hasNotifListener = notifListenerOk,
             multiWindow = BubbleService.multi(this),
             launcherOn = BubbleService.launcherOn(this),
+            edgeBarOn = BubbleService.edgeOn(this),
             notifCards = NotifListener.cardsOn(this),
             hidePopup = NotifListener.hidePopupOn(this),
             recentComponents = recents
@@ -307,6 +335,9 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("engine_ok_once", true).apply()
                     }
                     BubbleService.restore(this)
+                    if (BubbleService.edgeOn(this)) {
+                        BubbleService.syncEdgeBar(this)
+                    }
                 }
             }
         }
@@ -371,6 +402,33 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
+    private fun buildAdbSetup(): AdbSetup = AdbSetup(
+        activity = this,
+        token = Engine.token(this),
+        onStatus = { status ->
+            uiState.value = uiState.value.copy(engineStatus = status)
+        },
+        onDone = { ok ->
+            uiState.value = uiState.value.copy(
+                engineBusy = false,
+                engineReady = ok,
+                detectedPairingPort = if (ok) null else uiState.value.detectedPairingPort
+            )
+            if (ok) {
+                BubbleService.restore(this)
+                if (BubbleService.edgeOn(this)) {
+                    BubbleService.syncEdgeBar(this)
+                }
+            }
+        },
+        onPairingPort = { port ->
+            uiState.value = uiState.value.copy(detectedPairingPort = port)
+        },
+        onAwaitInput = {
+            uiState.value = uiState.value.copy(engineBusy = false)
+        }
+    )
+
     private fun startEngine() {
         if (uiState.value.engineBusy) return
         uiState.value = uiState.value.copy(
@@ -378,22 +436,43 @@ class MainActivity : ComponentActivity() {
             engineStatus = "Menyambung ke debug nirkabel…"
         )
         adbSetup?.cancel()
-        adbSetup = AdbSetup(
-            activity = this,
-            token = Engine.token(this),
-            onStatus = { status ->
-                uiState.value = uiState.value.copy(engineStatus = status)
-            },
-            onDone = { ok ->
-                uiState.value = uiState.value.copy(
-                    engineBusy = false,
-                    engineReady = ok
-                )
-                if (ok) {
-                    BubbleService.restore(this)
-                }
-            }
-        ).also { it.start() }
+        adbSetup = buildAdbSetup().also { it.start(openDevSettings = true) }
+    }
+
+    private fun preparePairing() {
+        if (uiState.value.engineBusy) return
+        uiState.value = uiState.value.copy(
+            engineStatus = "Mendengarkan port pairing Debug Nirkabel…"
+        )
+        adbSetup?.cancel()
+        adbSetup = buildAdbSetup().also { it.start(openDevSettings = false) }
+    }
+
+    private fun submitPairingCode(code: String, portText: String) {
+        val cleanCode = code.filter { it.isDigit() }
+        if (cleanCode.length != 6) {
+            uiState.value = uiState.value.copy(engineStatus = "Masukkan 6 angka kode pairing terlebih dahulu")
+            Toast.makeText(this, "Kode pairing harus 6 angka", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val manualPort = portText.filter { it.isDigit() }.toIntOrNull()
+        val setup = adbSetup ?: buildAdbSetup().also {
+            adbSetup = it
+            it.start(openDevSettings = false)
+        }
+        uiState.value = uiState.value.copy(
+            engineBusy = true,
+            engineStatus = "Menyambungkan dengan kode $cleanCode…"
+        )
+        setup.submitCode(cleanCode, manualPort)
+    }
+
+    private fun openAboutPhone() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
     }
 
     private fun restartEngine() {
@@ -449,11 +528,15 @@ private fun MainScreen(
     onRequestOverlay: () -> Unit,
     onRequestNotif: () -> Unit,
     onStartEngine: () -> Unit,
+    onPreparePairing: () -> Unit,
+    onSubmitPairing: (String, String) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
     onToggleLauncher: (Boolean) -> Unit,
+    onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleHidePopup: (Boolean) -> Unit,
     onOpenDevOptions: () -> Unit,
+    onOpenAboutPhone: () -> Unit,
     onRestartEngine: () -> Unit,
     onCopyReport: () -> Unit,
     onQueryChange: (String) -> Unit,
@@ -508,7 +591,7 @@ private fun MainScreen(
             // Full-bleed responsive anime wallpaper (dedicated portrait & landscape crops)
             Crossfade(
                 targetState = isLandscape,
-                animationSpec = tween(durationMillis = 360),
+                animationSpec = tween(durationMillis = 150),
                 label = "wallpaper_orientation"
             ) { landscape ->
                 Image(
@@ -622,7 +705,7 @@ private fun MainScreen(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
+                            fadeIn(tween(130)) togetherWith fadeOut(tween(100))
                         },
                         modifier = Modifier.weight(1f),
                         label = "tab_content"
@@ -637,6 +720,7 @@ private fun MainScreen(
                                 onRequestOverlay = onRequestOverlay,
                                 onRequestNotif = onRequestNotif,
                                 onStartEngine = onStartEngine,
+                                onOpenGuide = { selectedTab = 2 },
                                 onQueryChange = onQueryChange,
                                 onTapApp = { app ->
                                     if (onAppTap(app)) {
@@ -651,6 +735,7 @@ private fun MainScreen(
                                 recentApps = recentApps,
                                 phase = phase,
                                 onToggleLauncher = onToggleLauncher,
+                                onToggleEdgeBar = onToggleEdgeBar,
                                 onToggleCards = onToggleCards,
                                 onToggleMulti = onToggleMulti,
                                 onPostSampleNotif = onPostSampleNotif,
@@ -668,11 +753,15 @@ private fun MainScreen(
                                 onRequestOverlay = onRequestOverlay,
                                 onRequestNotif = onRequestNotif,
                                 onStartEngine = onStartEngine,
+                                onPreparePairing = onPreparePairing,
+                                onSubmitPairing = onSubmitPairing,
                                 onToggleMulti = onToggleMulti,
                                 onToggleLauncher = onToggleLauncher,
+                                onToggleEdgeBar = onToggleEdgeBar,
                                 onToggleCards = onToggleCards,
                                 onToggleHidePopup = onToggleHidePopup,
                                 onOpenDevOptions = onOpenDevOptions,
+                                onOpenAboutPhone = onOpenAboutPhone,
                                 onRestartEngine = onRestartEngine,
                                 onCopyReport = onCopyReport,
                                 onPostSampleNotif = onPostSampleNotif
@@ -822,6 +911,7 @@ private fun AppsGridTab(
     onRequestOverlay: () -> Unit,
     onRequestNotif: () -> Unit,
     onStartEngine: () -> Unit,
+    onOpenGuide: () -> Unit,
     onQueryChange: (String) -> Unit,
     onTapApp: (MainActivity.AppItem) -> Unit,
     onLongPressApp: (MainActivity.AppItem) -> Unit
@@ -840,7 +930,8 @@ private fun AppsGridTab(
                     phase = phase,
                     onRequestOverlay = onRequestOverlay,
                     onRequestNotif = onRequestNotif,
-                    onStartEngine = onStartEngine
+                    onStartEngine = onStartEngine,
+                    onOpenGuide = onOpenGuide
                 )
             }
         } else {
@@ -961,6 +1052,7 @@ private fun QuickFloatTab(
     recentApps: List<MainActivity.AppItem>,
     phase: Float,
     onToggleLauncher: (Boolean) -> Unit,
+    onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
     onPostSampleNotif: () -> Unit,
@@ -980,6 +1072,12 @@ private fun QuickFloatTab(
                     color = CyanGlow
                 )
                 Spacer(Modifier.height(10.dp))
+                SettingToggleRow(
+                    label = stringResource(R.string.setting_edge_bar),
+                    checked = state.edgeBarOn,
+                    onCheckedChange = onToggleEdgeBar,
+                    testTag = "switch_edge_bar"
+                )
                 SettingToggleRow(
                     label = stringResource(R.string.setting_launcher_bubble),
                     checked = state.launcherOn,
@@ -1057,11 +1155,15 @@ private fun SettingsTab(
     onRequestOverlay: () -> Unit,
     onRequestNotif: () -> Unit,
     onStartEngine: () -> Unit,
+    onPreparePairing: () -> Unit,
+    onSubmitPairing: (String, String) -> Unit,
     onToggleMulti: (Boolean) -> Unit,
     onToggleLauncher: (Boolean) -> Unit,
+    onToggleEdgeBar: (Boolean) -> Unit,
     onToggleCards: (Boolean) -> Unit,
     onToggleHidePopup: (Boolean) -> Unit,
     onOpenDevOptions: () -> Unit,
+    onOpenAboutPhone: () -> Unit,
     onRestartEngine: () -> Unit,
     onCopyReport: () -> Unit,
     onPostSampleNotif: () -> Unit
@@ -1071,14 +1173,62 @@ private fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        // Unified Easy Engine Activation & Explanation Panel in Settings
         item {
-            SetupChecklistCard(
+            EngineEasyPanelCard(
                 state = state,
                 phase = phase,
-                onRequestOverlay = onRequestOverlay,
-                onRequestNotif = onRequestNotif,
-                onStartEngine = onStartEngine
+                onStartEngine = onStartEngine,
+                onPreparePairing = onPreparePairing,
+                onSubmitPairing = onSubmitPairing,
+                onOpenDevOptions = onOpenDevOptions,
+                onOpenAboutPhone = onOpenAboutPhone,
+                onRestartEngine = onRestartEngine
             )
+        }
+
+        // Compact permission card when Overlay or Notification permission is still missing
+        if (!state.hasOverlay || !state.hasNotifPerm || !state.hasNotifListener) {
+            item {
+                LiquidGlassCard(
+                    phaseDeg = phase,
+                    tintAlpha = 0.26f,
+                    modifier = Modifier.testTag("settings_permissions_card")
+                ) {
+                    Text(
+                        text = "Izin Dasar",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CyanGlow
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SetupRow(
+                        title = stringResource(R.string.setup_overlay_title),
+                        subtitle = if (state.hasOverlay) {
+                            stringResource(R.string.status_allowed)
+                        } else {
+                            stringResource(R.string.setup_overlay_sub)
+                        },
+                        done = state.hasOverlay,
+                        actionLabel = stringResource(R.string.action_allow),
+                        onAction = onRequestOverlay,
+                        testTag = "settings_overlay_button"
+                    )
+                    HorizontalDivider(color = Color(0x36FFFFFF), modifier = Modifier.padding(vertical = 8.dp))
+                    val notifDone = state.hasNotifPerm && state.hasNotifListener
+                    SetupRow(
+                        title = stringResource(R.string.setup_notif_title),
+                        subtitle = if (notifDone) {
+                            stringResource(R.string.status_allowed)
+                        } else {
+                            stringResource(R.string.setup_notif_sub)
+                        },
+                        done = notifDone,
+                        actionLabel = stringResource(R.string.action_allow),
+                        onAction = onRequestNotif,
+                        testTag = "settings_notif_button"
+                    )
+                }
+            }
         }
 
         item {
@@ -1093,6 +1243,12 @@ private fun SettingsTab(
                     color = Color.White
                 )
                 Spacer(Modifier.height(10.dp))
+                SettingToggleRow(
+                    label = stringResource(R.string.setting_edge_bar),
+                    checked = state.edgeBarOn,
+                    onCheckedChange = onToggleEdgeBar,
+                    testTag = "switch_edge_bar"
+                )
                 SettingToggleRow(
                     label = stringResource(R.string.setting_multi_window),
                     checked = state.multiWindow,
@@ -1132,37 +1288,6 @@ private fun SettingsTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LiquidGlassButton(
-                        onClick = onOpenDevOptions,
-                        modifier = Modifier.weight(1f).testTag("btn_dev_options")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_dev_options),
-                            fontSize = 12.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    LiquidGlassButton(
-                        onClick = onRestartEngine,
-                        accentGlow = MintGlow,
-                        modifier = Modifier.weight(1f).testTag("btn_restart_engine")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_restart_engine),
-                            fontSize = 12.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LiquidGlassButton(
                         onClick = onCopyReport,
                         modifier = Modifier.weight(1f).testTag("btn_copy_report")
                     ) {
@@ -1192,12 +1317,454 @@ private fun SettingsTab(
 }
 
 @Composable
+private fun EngineEasyPanelCard(
+    state: MainActivity.MainUiState,
+    phase: Float,
+    onStartEngine: () -> Unit,
+    onPreparePairing: () -> Unit,
+    onSubmitPairing: (String, String) -> Unit,
+    onOpenDevOptions: () -> Unit,
+    onOpenAboutPhone: () -> Unit,
+    onRestartEngine: () -> Unit
+) {
+    var pairingCode by remember { mutableStateOf("") }
+    var pairingPort by remember { mutableStateOf("") }
+    var showGuideWhenReady by remember { mutableStateOf(false) }
+
+    val showFullBody = !state.engineReady || showGuideWhenReady
+
+    LiquidGlassCard(
+        phaseDeg = phase,
+        tintAlpha = 0.28f,
+        modifier = Modifier.testTag("engine_easy_panel")
+    ) {
+        // Header + Status Badge
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Cara Mudah Aktifkan Mesin",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = CyanGlow
+                )
+                Text(
+                    text = state.engineStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.engineReady) MintGlow else Color(0xE8E8F6FF)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (state.engineReady) Color(0x3D6BFFCA) else Color(0x335CE1FF)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (state.engineReady) MintGlow else GlassBorder,
+                        shape = RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (state.engineReady) "Aktif ✓" else "Belum Aktif",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (state.engineReady) MintGlow else Color.White
+                )
+            }
+        }
+
+        if (state.engineReady) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                LiquidGlassButton(
+                    onClick = onRestartEngine,
+                    accentGlow = MintGlow,
+                    modifier = Modifier.weight(1f).testTag("btn_restart_engine")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_restart_engine),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LiquidGlassButton(
+                    onClick = { showGuideWhenReady = !showGuideWhenReady },
+                    modifier = Modifier.testTag("btn_toggle_engine_guide")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (showGuideWhenReady) "Tutup panduan" else "Panduan",
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (showGuideWhenReady) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showFullBody) {
+            Spacer(Modifier.height(12.dp))
+
+            // Primary 1-tap & passive detection buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidGlassButton(
+                    onClick = onStartEngine,
+                    enabled = !state.engineBusy,
+                    accentGlow = MintGlow,
+                    modifier = Modifier.weight(1f).testTag("btn_auto_start_engine")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (state.engineBusy) "Menyambung…" else "Nyalakan Otomatis",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                LiquidGlassButton(
+                    onClick = onPreparePairing,
+                    enabled = !state.engineBusy,
+                    accentGlow = CyanGlow,
+                    modifier = Modifier.testTag("btn_prepare_pairing")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.WifiTethering,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Deteksi Port",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Color(0x36FFFFFF))
+            Spacer(Modifier.height(10.dp))
+
+            // Direct In-App Pairing Box (great with Split Screen so the pairing popup stays visible)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Input Kode Pairing Langsung",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state.detectedPairingPort != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x385CE1FF))
+                            .border(1.dp, CyanGlow.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Port: ${state.detectedPairingPort}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyanGlow,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                // 6-digit Pairing Code Input
+                LiquidGlassPill(
+                    phaseDeg = phase,
+                    tintAlpha = 0.24f,
+                    modifier = Modifier.weight(1.25f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        if (pairingCode.isEmpty()) {
+                            Text(
+                                text = "Kode 6 angka",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xAAFFFFFF)
+                            )
+                        }
+                        BasicTextField(
+                            value = pairingCode,
+                            onValueChange = { raw ->
+                                pairingCode = raw.filter { it.isDigit() }.take(6)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { onSubmitPairing(pairingCode, pairingPort) }
+                            ),
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.5.sp
+                            ),
+                            cursorBrush = SolidColor(CyanGlow),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_pairing_code")
+                        )
+                    }
+                }
+
+                // Optional Manual Port Input (auto-detected if left empty)
+                LiquidGlassPill(
+                    phaseDeg = phase,
+                    tintAlpha = 0.20f,
+                    modifier = Modifier.weight(0.95f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        if (pairingPort.isEmpty()) {
+                            Text(
+                                text = state.detectedPairingPort?.toString() ?: "Port (Auto)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.detectedPairingPort != null) CyanGlow else Color(0xAAFFFFFF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = pairingPort,
+                            onValueChange = { raw ->
+                                pairingPort = raw.filter { it.isDigit() }.take(5)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { onSubmitPairing(pairingCode, pairingPort) }
+                            ),
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(CyanGlow),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_pairing_port")
+                        )
+                    }
+                }
+
+                LiquidGlassButton(
+                    onClick = { onSubmitPairing(pairingCode, pairingPort) },
+                    enabled = !state.engineBusy,
+                    accentGlow = VioletGlow,
+                    modifier = Modifier.testTag("btn_submit_pairing")
+                ) {
+                    Text(
+                        text = "Sambung",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Color(0x36FFFFFF))
+            Spacer(Modifier.height(10.dp))
+
+            // Numbered Step-by-Step Guide inside the same panel
+            Text(
+                text = "Langkah Singkat (Cukup Sekali Saja)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Spacer(Modifier.height(8.dp))
+
+            EasyGuideStepRow(
+                step = "1",
+                title = "Aktifkan Opsi Pengembang",
+                desc = "Ketuk Tentang Ponsel di bawah → ketuk Nomor Build / Versi OS 7× sampai muncul \"Anda sekarang adalah pengembang\"."
+            )
+            Spacer(Modifier.height(6.dp))
+            EasyGuideStepRow(
+                step = "2",
+                title = "Nyalakan Wi-Fi & Debug Nirkabel",
+                desc = "Buka Opsi Pengembang → aktifkan Debug nirkabel (Wireless debugging)."
+            )
+            Spacer(Modifier.height(6.dp))
+            EasyGuideStepRow(
+                step = "3",
+                title = "Masukkan 6 Angka Kode (Layar Belah)",
+                desc = "Tips termudah: buka GlassFloat & Setelan dalam Layar Belah (Split Screen), ketuk \"Deteksi Port\", lalu buka \"Sambungkan perangkat dengan kode pairing\". Ketik 6 angkanya di kotak atas (atau di notifikasi) → Sambung."
+            )
+            Spacer(Modifier.height(6.dp))
+            EasyGuideStepRow(
+                step = "4",
+                title = "Lain Kali Tinggal 1 Ketuk",
+                desc = "Setelah tersambung sekali, cukup nyalakan Debug nirkabel lalu ketuk \"Nyalakan Otomatis\" tanpa perlu kode lagi."
+            )
+
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x24FFD99B))
+                    .border(1.dp, Color(0x55FFD99B), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Tips Xiaomi / Oppo / Realme: jika jendela mengambang belum bisa disentuh, nyalakan \"Debug USB (Setelan keamanan)\" atau \"Nonaktifkan pemantauan izin\" di Opsi Pengembang.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFE5B8)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidGlassButton(
+                    onClick = onOpenAboutPhone,
+                    modifier = Modifier.weight(1f).testTag("btn_panel_about_phone")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_about_phone),
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LiquidGlassButton(
+                    onClick = onOpenDevOptions,
+                    accentGlow = CyanGlow,
+                    modifier = Modifier.weight(1f).testTag("btn_panel_dev_options")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_dev_options),
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EasyGuideStepRow(
+    step: String,
+    title: String,
+    desc: String
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color(0x3B5CE1FF))
+                .border(1.dp, CyanGlow.copy(alpha = 0.8f), CircleShape)
+        ) {
+            Text(
+                text = step,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = CyanGlow
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xD6E8F6FF),
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
 private fun SetupChecklistCard(
     state: MainActivity.MainUiState,
     phase: Float,
     onRequestOverlay: () -> Unit,
     onRequestNotif: () -> Unit,
-    onStartEngine: () -> Unit
+    onStartEngine: () -> Unit,
+    onOpenGuide: (() -> Unit)? = null
 ) {
     LiquidGlassCard(
         phaseDeg = phase,
@@ -1255,6 +1822,35 @@ private fun SetupChecklistCard(
             onAction = onStartEngine,
             testTag = "setup_engine_button"
         )
+
+        if (!state.engineReady && onOpenGuide != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x245CE1FF))
+                    .border(1.dp, Color(0x4D5CE1FF), RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenGuide)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .testTag("btn_open_easy_guide")
+            ) {
+                Text(
+                    text = "Bingung? Lihat cara mudah & input kode di Setelan",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CyanGlow,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = stringResource(R.string.action_easy_guide),
+                    tint = CyanGlow,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     }
 }
 

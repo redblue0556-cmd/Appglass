@@ -74,30 +74,30 @@ class StarBurstController {
      */
     fun burstAt(rootPos: Offset, dramatic: Boolean = false) {
         val local = rootPos - rootOffset
-        val count = if (dramatic) 20 else 12
-        val speedScale = if (dramatic) 1.35f else 1f
-        val sizeScale = if (dramatic) 1.25f else 1f
+        val count = if (dramatic) 10 else 6
+        val speedScale = if (dramatic) 1.15f else 0.92f
+        val sizeScale = if (dramatic) 1.05f else 0.85f
 
-        if (ripples.size < 20) {
+        if (ripples.size < 6) {
             ripples.add(
                 LiquidRipple(
                     x = local.x,
                     y = local.y,
                     age = 0f,
-                    lifetime = if (dramatic) 0.58f else 0.44f,
-                    maxRadius = if (dramatic) 150f else 98f,
+                    lifetime = if (dramatic) 0.34f else 0.28f,
+                    maxRadius = if (dramatic) 96f else 66f,
                     color = palette[Random.nextInt(palette.size)]
                 )
             )
         }
 
         for (i in 0 until count) {
-            if (particles.size >= 220) particles.removeAt(0)
+            if (particles.size >= 48) particles.removeAt(0)
             val angle = (i.toFloat() / count) * (2f * PI.toFloat()) + (Random.nextFloat() - 0.5f) * 0.45f
-            val speed = (110f + Random.nextFloat() * 240f) * speedScale
-            val kind = when (i % 4) {
-                0, 1 -> SparkKind.STAR4
-                2 -> SparkKind.STAR5
+            val speed = (95f + Random.nextFloat() * 165f) * speedScale
+            val kind = when (i % 3) {
+                0 -> SparkKind.STAR4
+                1 -> SparkKind.STAR5
                 else -> SparkKind.DOT
             }
             particles.add(
@@ -105,12 +105,12 @@ class StarBurstController {
                     x = local.x,
                     y = local.y,
                     vx = cos(angle) * speed,
-                    vy = sin(angle) * speed - 40f,
-                    size = (if (kind == SparkKind.DOT) 4.5f + Random.nextFloat() * 4.5f else 9f + Random.nextFloat() * 11f) * sizeScale,
+                    vy = sin(angle) * speed - 24f,
+                    size = (if (kind == SparkKind.DOT) 3.5f + Random.nextFloat() * 3.5f else 7.5f + Random.nextFloat() * 7.5f) * sizeScale,
                     rotationDeg = Random.nextFloat() * 360f,
-                    spinRate = (Random.nextFloat() - 0.5f) * 280f,
+                    spinRate = (Random.nextFloat() - 0.5f) * 200f,
                     age = 0f,
-                    lifetime = 0.55f + Random.nextFloat() * 0.35f,
+                    lifetime = 0.28f + Random.nextFloat() * 0.14f,
                     color = palette[Random.nextInt(palette.size)],
                     kind = kind
                 )
@@ -119,21 +119,21 @@ class StarBurstController {
     }
 
     fun trailAt(localPos: Offset) {
-        if (particles.size >= 220) particles.removeAt(0)
+        if (particles.size >= 48) particles.removeAt(0)
         val angle = Random.nextFloat() * 2f * PI.toFloat()
-        val speed = 35f + Random.nextFloat() * 75f
+        val speed = 30f + Random.nextFloat() * 55f
         val kind = if (Random.nextInt(3) == 0) SparkKind.DOT else SparkKind.STAR4
         particles.add(
             StarParticle(
-                x = localPos.x + (Random.nextFloat() - 0.5f) * 14f,
-                y = localPos.y + (Random.nextFloat() - 0.5f) * 14f,
+                x = localPos.x + (Random.nextFloat() - 0.5f) * 10f,
+                y = localPos.y + (Random.nextFloat() - 0.5f) * 10f,
                 vx = cos(angle) * speed,
-                vy = sin(angle) * speed - 25f,
-                size = if (kind == SparkKind.DOT) 4f + Random.nextFloat() * 4f else 7f + Random.nextFloat() * 8f,
+                vy = sin(angle) * speed - 18f,
+                size = if (kind == SparkKind.DOT) 3.5f + Random.nextFloat() * 3f else 6f + Random.nextFloat() * 5.5f,
                 rotationDeg = Random.nextFloat() * 360f,
-                spinRate = (Random.nextFloat() - 0.5f) * 200f,
+                spinRate = (Random.nextFloat() - 0.5f) * 160f,
                 age = 0f,
-                lifetime = 0.42f + Random.nextFloat() * 0.25f,
+                lifetime = 0.24f + Random.nextFloat() * 0.12f,
                 color = palette[Random.nextInt(palette.size)],
                 kind = kind
             )
@@ -243,19 +243,7 @@ class StarBurstController {
             if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         path.close()
-        // Soft halo behind star
-        drawScope.drawCircle(
-            color = color.copy(alpha = alpha * 0.28f),
-            radius = outerRadius * 0.9f,
-            center = Offset(cx, cy)
-        )
         drawScope.drawPath(path = path, color = color.copy(alpha = alpha))
-        // Crisp white core glint
-        drawScope.drawCircle(
-            color = Color.White.copy(alpha = alpha * 0.85f),
-            radius = (outerRadius * 0.16f).coerceAtLeast(1.2f),
-            center = Offset(cx, cy)
-        )
     }
 }
 
@@ -309,13 +297,11 @@ fun LiquidStarTouchHost(
                                     lastTrailPos = change.position
                                 } else if (change.pressed && change.previousPressed) {
                                     val dist = (change.position - lastTrailPos).getDistance()
-                                    if (dist > 26f && now - lastTrailAt > 28L) {
+                                    if (dist > 48f && now - lastTrailAt > 85L) {
                                         controller.trailAt(change.position)
                                         lastTrailAt = now
                                         lastTrailPos = change.position
                                     }
-                                } else if (!change.pressed && change.previousPressed) {
-                                    controller.trailAt(change.position)
                                 }
                             }
                         }

@@ -388,21 +388,15 @@ class NotifListener : NotificationListenerService() {
             nm.createNotificationChannel(ch)
             val style = if (Build.VERSION.SDK_INT >= 28) {
                 val me = Person.Builder().setName("Saya").build()
-                val aldi = Person.Builder().setName("Aldi").build()
+                val putra = Person.Builder().setName("Putra").build()
                 Notification.MessagingStyle(me)
-                    .setConversationTitle("Aldi")
-                    .addMessage("Udah siap mabar?", System.currentTimeMillis() - 180_000L, aldi)
-                    .addMessage("Woy, buruan login \uD83D\uDD25", System.currentTimeMillis() - 120_000L, aldi)
-                    .addMessage("Gas rank sekarang!", System.currentTimeMillis() - 60_000L, aldi)
-                    .addMessage("Gw tungguin di lobby ya", System.currentTimeMillis(), aldi)
+                    .setConversationTitle("Putra")
+                    .addMessage(" P SV putra", System.currentTimeMillis(), putra)
             } else {
                 @Suppress("DEPRECATION")
                 Notification.MessagingStyle("Saya")
-                    .setConversationTitle("Aldi")
-                    .addMessage("Udah siap mabar?", System.currentTimeMillis() - 180_000L, "Aldi")
-                    .addMessage("Woy, buruan login \uD83D\uDD25", System.currentTimeMillis() - 120_000L, "Aldi")
-                    .addMessage("Gas rank sekarang!", System.currentTimeMillis() - 60_000L, "Aldi")
-                    .addMessage("Gw tungguin di lobby ya", System.currentTimeMillis(), "Aldi")
+                    .setConversationTitle("Putra")
+                    .addMessage(" P SV putra", System.currentTimeMillis(), "Putra")
             }
 
             val notif = Notification.Builder(ctx, "bubble_test_popup")

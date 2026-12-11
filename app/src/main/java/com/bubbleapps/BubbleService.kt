@@ -746,11 +746,14 @@ class BubbleService : Service() {
         fun minimize() {
             if (minimized || closed) return
             minimized = true
-            remote?.sleep()
-            root.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(180)
+            root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            root.animate().cancel()
+            root.animate().scaleX(0.65f).scaleY(0.65f).alpha(0f).setDuration(105L)
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
+                        root.setLayerType(View.LAYER_TYPE_NONE, null)
                         root.visibility = View.GONE
+                        remote?.sleep()
                         val b = bubble ?: Bubble(this@FloatWindow, icon) {
                             restore()
                         }.also { bubble = it }
@@ -764,12 +767,15 @@ class BubbleService : Service() {
             minimized = false
             bubble?.hide()
             root.visibility = View.VISIBLE
-            root.scaleX = 0.3f
-            root.scaleY = 0.3f
+            root.scaleX = 0.72f
+            root.scaleY = 0.72f
             root.alpha = 0f
-            root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200)
+            root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            root.animate().cancel()
+            root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(115L)
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
+                        root.setLayerType(View.LAYER_TYPE_NONE, null)
                         remote?.wake()
                     }
                 }).start()
@@ -791,6 +797,7 @@ class BubbleService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var closeTarget: CloseTarget
     private lateinit var launcher: Launcher
+    private lateinit var edgeSidebar: EdgeSidebar
     private val windows = LinkedHashMap<String, FloatWindow>()
     private var notifChannelCreated = false
 
@@ -801,6 +808,9 @@ class BubbleService : Service() {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         closeTarget = CloseTarget()
         launcher = Launcher()
+        edgeSidebar = EdgeSidebar(this, wm) { comp, label ->
+            openApp(comp, label, launch = true, notif = false)
+        }
         createNotifChannel()
         val fgNotif = buildForegroundNotif("Menyiapkan jendela…")
         if (Build.VERSION.SDK_INT >= 34) {
@@ -824,11 +834,20 @@ class BubbleService : Service() {
             }
             ACTION_LAUNCHER -> {
                 if (launcherOn(this)) launcher.show() else launcher.hide()
+                if (edgeOn(this)) edgeSidebar.show() else edgeSidebar.hide()
                 refreshForeground()
-                if (windows.isEmpty() && !launcherOn(this)) stopSelf()
+                if (shouldStopService()) stopSelf()
+                return START_STICKY
+            }
+            ACTION_EDGE_SYNC -> {
+                if (edgeOn(this)) edgeSidebar.show() else edgeSidebar.hide()
+                if (launcherOn(this)) launcher.show()
+                refreshForeground()
+                if (shouldStopService()) stopSelf()
                 return START_STICKY
             }
             ACTION_RESTORE -> {
+                if (edgeOn(this)) edgeSidebar.show()
                 restoreSaved()
                 return START_STICKY
             }
@@ -849,6 +868,7 @@ class BubbleService : Service() {
             }
             else -> {
                 if (launcherOn(this)) launcher.show()
+                if (edgeOn(this)) edgeSidebar.show()
             }
         }
         refreshForeground()
@@ -861,6 +881,9 @@ class BubbleService : Service() {
             launcher.hide()
             launcher.show()
         }
+        if (edgeOn(this)) {
+            edgeSidebar.reposition()
+        }
     }
 
     override fun onDestroy() {
@@ -868,6 +891,7 @@ class BubbleService : Service() {
         windows.values.toList().forEach { it.close() }
         windows.clear()
         launcher.hide()
+        edgeSidebar.hide()
         closeTarget.destroy()
     }
 
@@ -898,11 +922,14 @@ class BubbleService : Service() {
         refreshForeground()
     }
 
+    private fun shouldStopService(): Boolean =
+        windows.isEmpty() && !launcherOn(this) && !edgeOn(this)
+
     private fun onWindowClosed(comp: String) {
         windows.remove(comp)
         saveSession()
         refreshForeground()
-        if (windows.isEmpty() && !launcherOn(this)) {
+        if (shouldStopService()) {
             stopSelf()
         }
     }
@@ -911,7 +938,7 @@ class BubbleService : Service() {
         windows.values.toList().forEach { it.close() }
         windows.clear()
         saveSession()
-        if (!launcherOn(this)) {
+        if (shouldStopService()) {
             stopSelf()
         } else {
             refreshForeground()
@@ -976,10 +1003,10 @@ class BubbleService : Service() {
     }
 
     private fun refreshForeground() {
-        val sub = if (windows.isNotEmpty()) {
-            "${windows.size} jendela terbuka"
-        } else {
-            "Gelembung peluncur siap — ketuk untuk membuka aplikasi"
+        val sub = when {
+            windows.isNotEmpty() -> "${windows.size} jendela terbuka"
+            edgeOn(this) -> "Garis sisi layar aktif — geser atau ketuk sisi layar"
+            else -> "Gelembung peluncur siap — ketuk untuk membuka aplikasi"
         }
         val nm = getSystemService(NotificationManager::class.java)
         nm.notify(FG_ID, buildForegroundNotif(sub))
@@ -995,6 +1022,7 @@ class BubbleService : Service() {
         const val ACTION_OPEN_NOTIF = "com.bubbleapps.OPEN_NOTIF"
         const val ACTION_CLOSE_ALL = "com.bubbleapps.CLOSE_ALL"
         const val ACTION_LAUNCHER = "com.bubbleapps.LAUNCHER"
+        const val ACTION_EDGE_SYNC = "com.bubbleapps.EDGE_SYNC"
         const val ACTION_RESTORE = "com.bubbleapps.RESTORE"
 
         @Volatile
@@ -1015,6 +1043,20 @@ class BubbleService : Service() {
         fun setLauncherOn(ctx: Context, on: Boolean) {
             ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putBoolean("launcher_on", on).apply()
             val intent = Intent(ctx, BubbleService::class.java).apply { action = ACTION_LAUNCHER }
+            runCatching { ctx.startForegroundService(intent) }
+        }
+
+        fun edgeOn(ctx: Context): Boolean =
+            ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).getBoolean("edge_bar_on", true)
+
+        fun setEdgeOn(ctx: Context, on: Boolean) {
+            ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putBoolean("edge_bar_on", on).apply()
+            syncEdgeBar(ctx)
+        }
+
+        fun syncEdgeBar(ctx: Context) {
+            if (!Settings.canDrawOverlays(ctx)) return
+            val intent = Intent(ctx, BubbleService::class.java).apply { action = ACTION_EDGE_SYNC }
             runCatching { ctx.startForegroundService(intent) }
         }
 
@@ -1043,9 +1085,11 @@ class BubbleService : Service() {
 
         fun restore(ctx: Context) {
             val saved = ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).getString("session", "")
-            if (saved.isNullOrEmpty() && !launcherOn(ctx)) return
+            if (saved.isNullOrEmpty() && !launcherOn(thisOrCtx(ctx)) && !edgeOn(ctx)) return
             val intent = Intent(ctx, BubbleService::class.java).apply { action = ACTION_RESTORE }
             runCatching { ctx.startForegroundService(intent) }
         }
+
+        private fun thisOrCtx(ctx: Context): Context = ctx
     }
 }

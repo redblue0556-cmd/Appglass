@@ -54,7 +54,7 @@ object StarOverlayEffect {
 
     fun burstAtScreen(ctx: Context, wm: WindowManager, rawX: Float, rawY: Float) {
         val density = ctx.resources.displayMetrics.density
-        val boxPx = (160f * density).toInt()
+        val boxPx = (96f * density).toInt()
         val view = BurstView(ctx, boxPx / 2f, boxPx / 2f, density)
         val lp = WindowManager.LayoutParams(
             boxPx,
@@ -73,7 +73,7 @@ object StarOverlayEffect {
         if (!added) return
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching { wm.removeView(view) }
-        }, 560L)
+        }, 320L)
     }
 
     private data class Particle(
@@ -92,21 +92,21 @@ object StarOverlayEffect {
         private val density: Float
     ) : View(ctx) {
         private val startMs = SystemClock.uptimeMillis()
-        private val durationMs = 520L
+        private val durationMs = 290L
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
         private val path = Path()
-        private val particles = List(16) { idx ->
-            val a = (idx / 16f) * (2f * PI.toFloat()) + Random.nextFloat() * 0.35f
+        private val particles = List(7) { idx ->
+            val a = (idx / 7f) * (2f * PI.toFloat()) + Random.nextFloat() * 0.35f
             Particle(
                 angle = a,
-                speed = (28f + Random.nextFloat() * 44f) * density,
-                size = (3.5f + Random.nextFloat() * 4.5f) * density,
+                speed = (18f + Random.nextFloat() * 24f) * density,
+                size = (2.8f + Random.nextFloat() * 3.2f) * density,
                 color = COLORS[idx % COLORS.size],
                 isStar = idx % 3 != 2,
-                spin = (Random.nextFloat() - 0.5f) * 180f
+                spin = (Random.nextFloat() - 0.5f) * 140f
             )
         }
 
@@ -118,8 +118,8 @@ object StarOverlayEffect {
 
             // Liquid ripple ring
             ringPaint.color = 0x7FE7FF or (alpha shl 24)
-            ringPaint.strokeWidth = (2.2f * (1f - t * 0.6f)) * density
-            canvas.drawCircle(cx, cy, (8f + 50f * ease) * density, ringPaint)
+            ringPaint.strokeWidth = (1.8f * (1f - t * 0.6f)) * density
+            canvas.drawCircle(cx, cy, (6f + 30f * ease) * density, ringPaint)
 
             // Stars & dust particles
             for (p in particles) {

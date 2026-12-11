@@ -27,7 +27,9 @@ class AdbSetup(
     private val activity: Activity,
     private val token: String,
     private val onStatus: (String) -> Unit,
-    private val onDone: (Boolean) -> Unit
+    private val onDone: (Boolean) -> Unit,
+    private val onPairingPort: ((Int?) -> Unit)? = null,
+    private val onAwaitInput: (() -> Unit)? = null
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val nsd = activity.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -46,9 +48,14 @@ class AdbSetup(
     @Volatile
     private var starting = false
 
-    fun start() {
+    fun start(openDevSettings: Boolean = true) {
+        stopDiscovery()
         cancelled = false
-        say("Menyalakan mesin…")
+        pairingPort = -1
+        connectPort = -1
+        main.post { onPairingPort?.invoke(null) }
+        say(if (openDevSettings) "Menyalakan mesin…" else "Mencari layanan Debug Nirkabel…")
+
         thread(isDaemon = true, name = "bubble-adb") {
             if (Engine.ping(token) >= Engine.VERSION) {
                 finish(true, "Mesin aplikasi asli aktif")
@@ -69,43 +76,63 @@ class AdbSetup(
             }
 
             // Give mDNS a short moment to find an already-paired connect service
-            Thread.sleep(1500)
+            Thread.sleep(1200)
             if (cancelled) return@thread
             if (connectPort > 0 && tryConnectAndStart()) {
                 return@thread
             }
 
-            // Need wireless debugging pairing
-            if (Build.VERSION.SDK_INT >= 33 &&
-                activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                main.post {
-                    activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
-                }
-                say("Izinkan notifikasi GlassFloat untuk memasukkan kode pairing")
-                finish(false, "Izinkan notifikasi GlassFloat untuk memasukkan kode pairing")
-                return@thread
-            }
-
+            // Start continuous pairing service discovery
             discover("_adb-tls-pairing._tcp") { port ->
                 pairingPort = port
+                main.post { onPairingPort?.invoke(port) }
+                say("Port pairing terdeteksi ($port) — ketik 6 angka kode lalu ketuk Sambungkan")
             }
 
             PairingReceiver.onCode = { code ->
                 handlePairingCode(code)
             }
 
-            if (postPairNotification("1. Opsi developer → Wireless debugging (nyalakan)\n2. Ketuk \"Sambungkan perangkat dengan kode pairing\"\n3. Tarik notifikasi ini, ketuk Masukkan kode, ketik 6 angkanya")) {
-                say("Menyiapkan ADB… ikuti petunjuk di notifikasi")
-                main.post {
-                    runCatching {
-                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            val hasNotifPerm = Build.VERSION.SDK_INT < 33 ||
+                activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+            if (openDevSettings) {
+                if (!hasNotifPerm) {
+                    main.post {
+                        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
                     }
+                    say("Izinkan notifikasi atau ketik kode 6 angka langsung di panel Setelan")
+                    main.post { onAwaitInput?.invoke() }
+                    return@thread
+                }
+
+                if (postPairNotification("1. Opsi pengembang → Debug nirkabel (nyalakan)\n2. Ketuk \"Sambungkan perangkat dengan kode pairing\"\n3. Masukkan 6 angkanya di panel Setelan (bisa Layar Belah) atau di notifikasi ini")) {
+                    say("Buka Debug nirkabel → ketuk Sambungkan dengan kode pairing")
+                    main.post {
+                        onAwaitInput?.invoke()
+                        runCatching {
+                            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                        }.onFailure {
+                            runCatching { activity.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+                        }
+                    }
+                } else {
+                    say("Ketuk Sambungkan dengan kode pairing di Debug nirkabel, lalu ketik 6 angka di Setelan")
+                    main.post { onAwaitInput?.invoke() }
                 }
             } else {
-                finish(false, "Gagal menampilkan notifikasi pairing")
+                if (hasNotifPerm) {
+                    postPairNotification("Mode Setelan aktif — ketik 6 angka kode pairing di panel GlassFloat atau langsung di sini")
+                }
+                say("Siap mendeteksi port pairing — buka Debug nirkabel (pakai Layar Belah agar lebih mudah)")
+                main.post { onAwaitInput?.invoke() }
             }
         }
+    }
+
+    fun submitCode(rawCode: String, manualPort: Int? = null) {
+        cancelled = false
+        handlePairingCode(rawCode, manualPort)
     }
 
     fun cancel() {
@@ -129,18 +156,31 @@ class AdbSetup(
         }
     }
 
-    private fun handlePairingCode(code: String) {
+    private fun handlePairingCode(rawCode: String, manualPort: Int? = null) {
+        val code = rawCode.filter { it.isDigit() }
+        if (code.length != 6) {
+            say("Kode pairing harus 6 angka (contoh: 123456)")
+            main.post { onAwaitInput?.invoke() }
+            return
+        }
+
         thread(isDaemon = true, name = "bubble-pair") {
-            say("Memeriksa kode pairing…")
-            statusNotification("Memeriksa kode pairing…", "Tunggu sebentar, jangan tutup jendela kode pairing dulu", ongoing = true)
-            waitFor(4000L) { pairingPort > 0 }
-            val pPort = pairingPort
+            say("Menyambungkan dengan kode $code…")
+            statusNotification("Memeriksa kode pairing…", "Jangan tutup jendela kode pairing dulu", ongoing = true)
+
+            val explicitPort = manualPort?.takeIf { it in 1..65535 }
+            if (explicitPort == null && pairingPort <= 0) {
+                waitFor(4000L) { pairingPort > 0 }
+            }
+            val pPort = explicitPort ?: pairingPort
             if (pPort <= 0) {
-                val msg = "Jendela pairing belum terbuka — buka lalu ketik kodenya lagi"
+                val msg = "Port pairing belum terdeteksi — pastikan jendela kode pairing terbuka atau isi angka Port"
                 say(msg, true)
                 postPairNotification(msg)
+                main.post { onAwaitInput?.invoke() }
                 return@thread
             }
+
             val paired = try {
                 BubbleAdb.get(activity).pair("127.0.0.1", pPort, code)
             } catch (t: Throwable) {
@@ -148,21 +188,22 @@ class AdbSetup(
                 false
             }
             if (!paired) {
-                val msg = "Kode salah atau kedaluwarsa — buat kode baru, lalu ketik lagi"
+                val msg = "Kode atau port ($pPort) salah / kedaluwarsa — cek kode 6 angka & port terbaru"
                 say(msg, true)
                 postPairNotification(msg)
+                main.post { onAwaitInput?.invoke() }
                 return@thread
             }
 
             statusNotification(
                 "Pairing berhasil ✓",
-                "Kembali ke GlassFloat untuk menyalakan mesin — ketuk di sini",
-                ongoing = false
+                "Menyalakan mesin GlassFloat…",
+                ongoing = true
             )
-            say("Pairing berhasil")
+            say("Pairing berhasil ✓ Menyalakan mesin…")
             waitFor(5000L) { connectPort > 0 }
             if (!tryConnectAndStart()) {
-                finish(false, "Pairing berhasil tapi ADB gagal tersambung")
+                finish(false, "Pairing berhasil, tapi Debug nirkabel belum tersambung — ketuk Nyalakan Otomatis")
             }
         }
     }

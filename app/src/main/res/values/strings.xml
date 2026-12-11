@@ -22,14 +22,17 @@
 
     <string name="setting_multi_window">Multi jendela</string>
     <string name="setting_launcher_bubble">Gelembung peluncur</string>
+    <string name="setting_edge_bar">Garis sisi layar (Sidebar)</string>
     <string name="setting_notif_cards">Kartu pesan</string>
     <string name="setting_hide_popup">Pop-up chat mati</string>
     <string name="settings_all_off">Semua fitur tambahan mati</string>
     <string name="settings_notif_required">Izin akses notifikasi belum aktif — ketuk saklar di atas untuk mengizinkan.</string>
 
     <string name="action_dev_options">Opsi pengembang</string>
+    <string name="action_about_phone">Tentang ponsel</string>
     <string name="action_restart_engine">Mulai ulang mesin</string>
     <string name="action_copy_report">Salin laporan</string>
+    <string name="action_easy_guide">Panduan mudah</string>
 
     <string name="menu_open_floating">Buka di jendela mengambang</string>
     <string name="menu_create_shortcut">Buat pintasan di layar utama</string>

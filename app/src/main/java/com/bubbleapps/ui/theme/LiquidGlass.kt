@@ -74,19 +74,7 @@ private val PRISM_COLORS = listOf(
 )
 
 @Composable
-fun rememberLiquidPhase(): Float {
-    val transition = rememberInfiniteTransition(label = "liquid_phase")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "prism_angle"
-    )
-    return phase
-}
+fun rememberLiquidPhase(): Float = 18f
 
 fun Modifier.liquidGlassSurface(
     cornerRadius: Dp = 24.dp,
@@ -388,13 +376,13 @@ fun LiquidGlassDock(
         val animatedOffset by animateDpAsState(
             targetValue = targetOffset,
             animationSpec = spring(
-                dampingRatio = 0.56f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = 0.72f,
+                stiffness = 540f
             ),
             label = "droplet_offset"
         )
 
-        // Liquid stretch deformation while droplet travels between slots (like metaball merge in video)
+        // Liquid stretch deformation while droplet travels between slots (lightweight & snappy)
         val travelDelta = abs(animatedOffset.value - targetOffset.value)
         val stretchFactor = (travelDelta / slotWidth.value.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
@@ -405,8 +393,8 @@ fun LiquidGlassDock(
                 .width(slotWidth)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleX = 1f + stretchFactor * 0.24f
-                    scaleY = 1f - stretchFactor * 0.14f
+                    scaleX = 1f + stretchFactor * 0.14f
+                    scaleY = 1f - stretchFactor * 0.08f
                 }
                 .drawBehind {
                     val cr = CornerRadius(size.height / 2f, size.height / 2f)
